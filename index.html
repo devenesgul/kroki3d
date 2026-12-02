@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kroki3D — 2D Krokiden 3D Ev Modeli</title>
   <meta name="description" content="2D kat krokisini yükle, duvarları algıla, odaları çiz; 3D modeli fare ve klavyeyle incele, oda m² bilgilerini gör.">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
   <!-- Three.js CDN'den gelir: derleme / npm gerekmez -->
   <script type="importmap">
   {
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+      "@anthropic-ai/sdk": "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.10.0/+esm"
     }
   }
   </script>
@@ -28,11 +29,13 @@
     </div>
     <div class="actions">
       <label class="btn primary">📁 Kroki Yükle<input type="file" id="fileImage" accept="image/*" hidden></label>
+      <button class="btn primary" id="btnAuto" title="Yüklü krokiyi Claude ile otomatik 3D'ye çevir">✨ Otomatik 3D</button>
+      <button class="btn" id="btnKey" title="Claude API anahtarı">🔑</button>
       <button class="btn" id="btnSample">Örnek Kroki</button>
       <button class="btn" id="btnNew">Yeni</button>
-      <button class="btn" id="btnSave" title="Ctrl+S">💾 Projeyi Kaydet</button>
-      <label class="btn">📂 Proje Aç<input type="file" id="fileProject" accept=".json,application/json" hidden></label>
-      <button class="btn" id="btnFocus" title="Tüm panelleri gizle, tam ekran (Shift+F)">⛶ Tam ekran</button>
+      <button class="btn" id="btnSave" title="Projeyi kaydet (Ctrl+S)">💾</button>
+      <label class="btn" title="Proje aç">📂<input type="file" id="fileProject" accept=".json,application/json" hidden></label>
+      <button class="btn" id="btnFocus" title="Tüm panelleri gizle, tam ekran (Shift+F)">⛶</button>
     </div>
   </header>
 
@@ -164,6 +167,7 @@
           <button class="btn sm" id="btnShot">📷 Ekran görüntüsü</button>
           <label class="chk"><input type="checkbox" id="showLabels" checked> Etiketler</label>
           <label class="chk"><input type="checkbox" id="showPlan"> Krokiyi zemine yansıt</label>
+          <label class="chk" title="Duvarları 1,2 m'de keserek içeriyi göster (C)"><input type="checkbox" id="cutaway" checked> ✂ Kesit</label>
           <label class="chk"><input type="checkbox" id="collide" checked> Duvar çarpışması</label>
           <button class="btn sm" id="btnShowHelp" title="Yardımı göster">?</button>
         </div>
@@ -200,6 +204,6 @@
   </div>
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="app.js?v=2"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

@@ -40,7 +40,20 @@ duvar çizgileri 2,8 m yüksekliğinde kutulara, oda sınırları zemin kaplamal
 
 ---
 
-## Kullanım
+## Otomatik dönüştürme (önerilen)
+
+1. Sağ üstteki **🔑** ile bir kez Anthropic API anahtarını gir ([console.anthropic.com](https://console.anthropic.com/settings/keys)).
+   Anahtar yalnızca bu tarayıcıda saklanır ve sadece `api.anthropic.com`'a gönderilir; her dönüştürme senin hesabından ücretlendirilir.
+2. **📁 Kroki Yükle** ile krokiyi (render'lı, eşyalı kat planı bile olur) seç. Uygulama otomatik olarak:
+   - **Claude** (`claude-opus-5-5`) ile odaları (ad, tip, m², zemin), eşyaları (tip, konum, yön, renk) ve kapı/pencereleri tanır,
+   - **ölçeği** krokideki m² etiketlerinden hesaplar,
+   - **duvarları** görüntüden algılar (eşyalar ve oda içleri duvar sayılmaz), oda sınırlarını gerçek duvar yüzlerine oturtur,
+   - pencereleri (parapet + cam + denizlik), balkon kapılarını, kapı kasalarını ve balkon cam korkuluğunu kurar,
+   - ve doğrudan **3D**'ye geçer. **✂ Kesit** (`C`) duvarları 1,2 m'de keserek içeriyi render gibi gösterir.
+3. Sonuçta düzeltmek istediğin bir şey varsa 2D'de oda / duvar / eşyayı elle düzenleyebilirsin. Yüklü krokiyi tekrar
+   çevirmek için **✨ Otomatik 3D**.
+
+## Kullanım (elle)
 
 1. **Kroki Yükle** ile görseli seç (PNG/JPG). Siyah-beyaz, net çizgili krokiler en iyi sonucu verir.
 2. **Ölçek:** Uzunluğunu bildiğin bir duvarın iki ucuna tıkla, gerçek uzunluğu metre olarak yaz.

@@ -138,6 +138,13 @@ const FURNITURE = {
   lavabo:    { label: 'Lavabo',             icon: '🚰', w: 0.6,  d: 0.45, cat: 'Banyo' },
   dus:       { label: 'Duşakabin',          icon: '🚿', w: 0.9,  d: 0.9,  cat: 'Banyo' },
   kuvet:     { label: 'Küvet',              icon: '🛁', w: 1.7,  d: 0.75, cat: 'Banyo' },
+  sandalye:  { label: 'Sandalye',           icon: '🪑', w: 0.45, d: 0.5,  cat: 'Salon' },
+  puf:       { label: 'Puf',                icon: '🟤', w: 0.5,  d: 0.5,  cat: 'Salon' },
+  ysehpa:    { label: 'Yuvarlak sehpa',     icon: '⚪', w: 0.6,  d: 0.6,  cat: 'Salon' },
+  lambader:  { label: 'Lambader',           icon: '💡', w: 0.4,  d: 0.4,  cat: 'Salon' },
+  kitaplik:  { label: 'Kitaplık / dolap',   icon: '📚', w: 1.0,  d: 0.4,  cat: 'Salon' },
+  vestiyer:  { label: 'Vestiyer / portmanto', icon: '🧥', w: 1.2, d: 0.4, cat: 'Antre' },
+  camasir:   { label: 'Çamaşır makinesi',   icon: '🫧', w: 0.6,  d: 0.6,  cat: 'Banyo' },
 };
 let furnType = 'yatak';
 
@@ -153,7 +160,8 @@ const emptyProject = () => ({
   autoWalls: [],                       // [{x,y,w,h}] piksel — otomatik algılanan duvar blokları
   walls: [],                           // [{id,x1,y1,x2,y2,t}] piksel, t = kalınlık (m)
   rooms: [],                           // [{id,name,type,pts:[[x,y],...]}] piksel
-  furniture: [],                       // [{id,type,x,y,w,d,rot}] x,y = merkez (px), w,d metre, rot derece (saat yönü)
+  furniture: [],                       // [{id,type,x,y,w,d,rot,color?}] x,y = merkez (px), w,d metre, rot derece (saat yönü)
+  openings: [],                        // [{id,kind,x0,y0,x1,y1}] piksel — kapı / pencere / balkon kapısı
   detect: { mode: 'dark', threshold: 100, color: null, minCells: 40, ignoreRooms: true },
 });
 
@@ -202,6 +210,7 @@ function loadProject(p, after) {
     .map((r) => ({ ...r, id: r.id || uid(), name: r.name || 'Oda', type: ROOM_TYPES[r.type] ? r.type : 'diger' }));
   project.walls = (project.walls || []).map((w) => ({ ...w, id: w.id || uid(), t: w.t || base.wallThickness }));
   project.autoWalls = project.autoWalls || [];
+  project.openings = project.openings || [];
   project.furniture = (project.furniture || []).filter((f) => FURNITURE[f.type])
     .map((f) => ({ ...f, id: f.id || uid(), w: +f.w || FURNITURE[f.type].w, d: +f.d || FURNITURE[f.type].d, rot: +f.rot || 0 }));
   selected = null; draft = null; planImg = null; needFit3D = true; history = [];
@@ -391,8 +400,8 @@ function updateFurnEdit() {
 // Oda çizilmemişse duvarların sınır kutusu (duvar kalınlığı kadar içeriden) kullanılır.
 function furnExtent(f) {             // yerel eksende kapladığı alan (metre); sandalyeler dahil
   const hw = f.w / 2, hd = f.d / 2;
-  if (f.type === 'masa') return [-hw, hw, -hd - 0.45, hd + 0.45];
-  if (f.type === 'calisma') return [-hw, hw, -hd, hd + 0.55];
+  if (f.type === 'masa' && !f.bare) return [-hw, hw, -hd - 0.45, hd + 0.45];
+  if (f.type === 'calisma' && !f.bare) return [-hw, hw, -hd, hd + 0.55];
   return [-hw, hw, -hd, hd];
 }
 function insideHouse(x, y) {
@@ -518,6 +527,7 @@ function eraseRect(x1, y1, x2, y2) {
 //    küçük lekeler (yazılar, mobilya çizgileri) elenir → komşu hücreler
 //    dikdörtgen bloklara birleştirilir (3D'de kutu olarak yükseltilir).
 // =====================================================================
+let lastWallMask = null;            // son algılamanın hücre maskesi (oda kenarlarını duvara oturtmak için)
 function detectWalls({ quiet = false } = {}) {
   if (!planImg) return toast('Önce bir kroki görseli yükle.');
   const { mode, threshold, color, minCells } = project.detect;
@@ -555,7 +565,7 @@ function detectWalls({ quiet = false } = {}) {
   // Oda içi filtresi: çizilmiş odaların İÇİNDE kalan (kenara 12 cm'den uzak) koyu hücreler
   // eşya / yazı çizgisidir → duvar sayılmaz. Oda sınırındaki duvarlar korunur.
   if (project.detect.ignoreRooms !== false && project.rooms.length) {
-    const margin = 0.12 / project.mpp;
+    const margin = (project.detect.roomMargin || 0.12) / project.mpp;
     const polys = project.rooms.map((r) => ({ pts: r.pts, bb: polygonBBox(r.pts) }));
     const edgeDist = (x, y, pts) => {
       let m = Infinity;
@@ -578,6 +588,20 @@ function detectWalls({ quiet = false } = {}) {
     }
   }
 
+  // Otomatik dönüştürmede: Claude'un bulduğu eşya kutularının içi duvar sayılmaz (kenardan 8 cm içeride)
+  if (project.excludeBoxes?.length) {
+    const inset = 0.08 / project.mpp;
+    for (const b of project.excludeBoxes) {
+      const x0 = b.x0 + inset, x1 = b.x1 - inset, y0 = b.y0 + inset, y1 = b.y1 - inset;
+      if (x1 <= x0 || y1 <= y0) continue;
+      const gx0 = Math.max(0, Math.floor((x0 * s) / cell)), gx1 = Math.min(gw - 1, Math.floor((x1 * s) / cell));
+      const gy0 = Math.max(0, Math.floor((y0 * s) / cell)), gy1 = Math.min(gh - 1, Math.floor((y1 * s) / cell));
+      for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+        const i = gy * gw + gx; if (mask[i]) { mask[i] = 0; wallCells--; }
+      }
+    }
+  }
+
   // Gürültü filtresi: minCells'ten küçük bağlı bileşenleri sil
   if (minCells > 0) {
     const seen = new Uint8Array(gw * gh), stack = [], comp = [];
@@ -593,6 +617,8 @@ function detectWalls({ quiet = false } = {}) {
       if (comp.length < minCells) for (const c of comp) { mask[c] = 0; wallCells--; }
     }
   }
+
+  lastWallMask = { mask: mask.slice(), gw, gh, cellPx: cell / s };
 
   // Açgözlü dikdörtgen birleştirme
   const used = new Uint8Array(gw * gh), boxes = [];
@@ -1146,12 +1172,14 @@ function init3D() {
     camera.lookAt(sp.lx, 1.6, sp.lz);
     $('#crosshair').hidden = false;
     $('#btnWalk').textContent = '🚶 Yürümeden çık (Esc)';
+    if (ui.cutaway !== false) build3D();               // yürürken duvarlar tam yükseklikte
   });
   walk.addEventListener('unlock', () => {
     three.walking = false; controls.enabled = true; three.keys.clear();
     if (three.saved) { camera.position.copy(three.saved.pos); controls.target.copy(three.saved.target); controls.update(); }
     $('#crosshair').hidden = true;
     $('#btnWalk').textContent = '🚶 Yürüme modu (Y)';
+    if (ui.cutaway !== false) build3D();
   });
   document.addEventListener('pointerlockerror', () =>
     toast('Tarayıcı fare kilidine izin vermedi. Sahneye bir kez tıklayıp tekrar dene.', 4500));
@@ -1179,10 +1207,11 @@ function floorTexture(kind) {
   const rnd = mulberry32(kind.split('').reduce((a, ch) => a + ch.charCodeAt(0), 0) * 7919);
   let sizeM = 2;                                   // doku karesinin gerçek boyutu (m)
 
-  if (kind === 'wood' || kind === 'woodLight') {   // laminat parke
+  if (kind === 'wood' || kind === 'woodLight' || kind === 'woodGrey') {   // laminat parke
     sizeM = 1.8;
     const rows = 8, ph = S / rows;
-    const hue = kind === 'wood' ? 27 : 33, sat = kind === 'wood' ? 46 : 34, baseL = kind === 'wood' ? 42 : 60;
+    const PAL = { wood: [27, 46, 42], woodLight: [33, 34, 60], woodGrey: [36, 14, 74] };
+    const [hue, sat, baseL] = PAL[kind];
     for (let i = 0; i < rows; i++) {
       g.fillStyle = `hsl(${hue + (rnd() - 0.5) * 6}, ${sat}%, ${baseL + (rnd() - 0.5) * 9}%)`;
       g.fillRect(0, i * ph, S, ph);
@@ -1356,10 +1385,22 @@ function fm(k) {
   return (FMAT[k] = m);
 }
 
-function buildFurniture(type, w, d) {
+// Eşyanın ana malzemesini krokideki rengine boyar (kumaş / ahşap / halı); önbellekli
+function tinted(k, hex) {
+  const key = k + '|' + hex;
+  if (FMAT[key]) return FMAT[key];
+  const m = fm(k).clone();
+  const c = new THREE.Color(hex);
+  if (k === 'fabric2') c.offsetHSL(0, -0.03, 0.06);
+  m.color = c;
+  return (FMAT[key] = m);
+}
+function buildFurniture(type, w, d, color = null, bare = false) {
   const g = new THREE.Group();
+  const tints = color ? new Set(TYPE_TINT[type] || []) : null;
+  const mat = (m) => (tints?.has(m) ? tinted(m, color) : fm(m));
   const mesh = (geo, m, parent = g, shadow = true) => {
-    const o = new THREE.Mesh(geo, fm(m)); o.castShadow = shadow; o.receiveShadow = true; parent.add(o); return o;
+    const o = new THREE.Mesh(geo, mat(m)); o.castShadow = shadow; o.receiveShadow = true; parent.add(o); return o;
   };
   // Düz kutu / yuvarlatılmış kutu / silindir / küre (hepsi merkezden konumlanır)
   const B = (bw, bh, bd, x, y, z, m, p = g, sh = true) => { const o = mesh(new THREE.BoxGeometry(bw, bh, bd), m, p, sh); o.position.set(x, y, z); return o; };
@@ -1504,7 +1545,7 @@ function buildFurniture(type, w, d) {
       R(w, 0.035, d, 0, 0.74, 0, 'oak', 0.012);
       B(w - 0.16, 0.07, d - 0.16, 0, 0.685, 0, 'oak');                                              // etek
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) C(0.025, 0.016, 0.72, sx * (w / 2 - 0.09), 0.36, sz * (d / 2 - 0.09), 'oak', g, 12);
-      const n = Math.max(1, Math.floor(w / 0.6)), step = w / n;
+      const n = bare ? 0 : Math.max(1, Math.floor(w / 0.6)), step = w / Math.max(1, n);   // bare: sandalyeler ayrı eşya
       for (let i = 0; i < n; i++) {
         const x = -w / 2 + step * (i + 0.5);
         chair(x, d / 2 + 0.2, Math.PI);
@@ -1564,7 +1605,7 @@ function buildFurniture(type, w, d) {
       R(0.42, 0.02, 0.13, 0, 0.765, 0.04, 'lacquer', 0.006);                                         // klavye + fare
       S(0.03, 0.3, 0.765, 0.05, 0.8, 0.45, 1.2, 'lacquer');
       lamp(-w / 2 + 0.15, -d / 2 + 0.15, 0.755);
-      officeChair(0, d / 2 + 0.32, Math.PI);
+      if (!bare) officeChair(0, d / 2 + 0.32, Math.PI);
       break;
     }
     case 'tezgah': {
@@ -1688,6 +1729,73 @@ function buildFurniture(type, w, d) {
       }
       break;
     }
+    case 'sandalye': {
+      const c = new THREE.Group(); g.add(c);
+      R(w, 0.07, d * 0.9, 0, 0.47, d * 0.04, 'fabricGrey', 0.03, c);
+      R(w * 0.95, 0.38, 0.05, 0, 0.75, -d / 2 + 0.04, 'fabricGrey', 0.02, c).rotation.x = -0.1;
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) C(0.016, 0.011, 0.45, sx * (w / 2 - 0.04), 0.225, sz * (d / 2 - 0.05), 'walnut', c, 10);
+      break;
+    }
+    case 'puf': {
+      const r = Math.min(w, d) / 2;
+      const o = mesh(new THREE.CylinderGeometry(r, r * 0.96, 0.42, 32), 'fabric'); o.position.y = 0.21;
+      const top = mesh(new THREE.SphereGeometry(r, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), 'fabric');
+      top.scale.set(1, 0.12, 1); top.position.y = 0.42;
+      break;
+    }
+    case 'ysehpa': {
+      const r = Math.min(w, d) / 2;
+      C(r, r, 0.035, 0, 0.45, 0, 'marble', g, 40);
+      C(0.025, 0.025, 0.43, 0, 0.22, 0, 'blackMetal', g, 12);
+      C(r * 0.45, r * 0.5, 0.02, 0, 0.01, 0, 'blackMetal', g, 32);
+      C(0.05, 0.04, 0.14, r * 0.3, 0.54, 0, 'ceramic', g, 20);
+      R(0.18, 0.03, 0.13, -r * 0.25, 0.483, 0.05, 'book2', 0.004);
+      break;
+    }
+    case 'lambader': {
+      C(0.13, 0.15, 0.025, 0, 0.0125, 0, 'blackMetal', g, 28);
+      C(0.012, 0.012, 1.45, 0, 0.75, 0, 'blackMetal', g, 10);
+      C(0.03, 0.03, 0.05, 0, 1.42, 0, 'bulb', g, 10);
+      C(0.17, 0.22, 0.3, 0, 1.5, 0, 'shade', g, 32, true);
+      break;
+    }
+    case 'kitaplik': {
+      const H = Math.min(2.0, Math.max(0.8, w * 1.6));
+      R(w, H, d, 0, H / 2, 0, 'oak', 0.006);
+      const rows = Math.max(2, Math.round(H / 0.38)), rh = (H - 0.08) / rows, rnd = mulberry32(Math.round(w * 977));
+      for (let i = 0; i < rows; i++) {
+        const y0 = 0.05 + i * rh;
+        B(w - 0.04, rh - 0.025, 0.02, 0, y0 + rh / 2, -d / 2 + 0.03, 'walnut');                       // arka panel (koyu)
+        let x = -w / 2 + 0.04;
+        while (x < w / 2 - 0.12) {                                                                         // kitaplar
+          const bw = 0.025 + rnd() * 0.035, bh = rh * (0.6 + rnd() * 0.3);
+          if (rnd() < 0.15) { x += 0.08; continue; }
+          B(bw, bh, d * 0.7, x + bw / 2, y0 + bh / 2 + 0.005, 0, rnd() < 0.5 ? 'book1' : (rnd() < 0.5 ? 'book2' : 'linen'));
+          x += bw + 0.004;
+        }
+        B(w - 0.02, 0.02, d, 0, y0, 0, 'oak');
+      }
+      break;
+    }
+    case 'vestiyer': {
+      const H = 2.1;
+      R(w, 0.5, d, 0, 0.25 + 0.1, 0, 'oak', 0.01);                                                      // ayakkabılık
+      drawers(w, 0.46, d / 2 + 0.002, 0, 0.12, 1, 'oak');
+      B(w, 0.1, d - 0.04, 0, 0.05, -0.02, 'dark');
+      R(w, 1.0, 0.03, 0, 1.45, -d / 2 + 0.015, 'walnut', 0.006);                                      // askı paneli
+      for (let i = 0; i < 4; i++) S(0.02, -w / 2 + (w / 5) * (i + 1), 1.75, -d / 2 + 0.07, 1, 1, 1, 'blackMetal');
+      R(w * 0.5, 0.7, 0.02, w * 0.2, 1.3, -d / 2 + 0.04, 'mirror', 0.004);
+      void H;
+      break;
+    }
+    case 'camasir': {
+      R(w, 0.85, d, 0, 0.425, 0, 'white', 0.02);
+      const door = mesh(new THREE.TorusGeometry(0.17, 0.025, 12, 40), 'steel'); door.position.set(0, 0.42, d / 2 + 0.01);
+      const glass = C(0.15, 0.15, 0.01, 0, 0.42, d / 2 + 0.005, 'glassBlack', g, 32); glass.rotation.x = Math.PI / 2;
+      R(w - 0.04, 0.1, 0.01, 0, 0.78, d / 2 + 0.002, 'lacquer', 0.004);
+      C(0.025, 0.025, 0.02, w / 2 - 0.1, 0.78, d / 2 + 0.01, 'steel', g, 16).rotation.x = Math.PI / 2;
+      break;
+    }
     default:
       R(w, 0.6, d, 0, 0.3, 0, 'fabric', 0.03);
   }
@@ -1727,6 +1835,7 @@ function isRailingSeg(wl, t) {
   return railingByProbes([[[x + nx * o, y + ny * o], [x - nx * o, y - ny * o]]]);
 }
 
+function isCutaway() { return typeof ui !== 'undefined' && ui.cutaway !== false && !three?.walking; }
 function computeBounds() {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const add = (x, y) => { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); };
@@ -1750,7 +1859,9 @@ function build3D() {
   if (!three) init3D();
   clear3D();
   const { root, disposables } = three;
-  const mpp = project.mpp, H = project.wallHeight;
+  const mpp = project.mpp;
+  // Kesit görünüm: dışarıdan bakarken duvarlar 1,2 m'de kesilir (render gibi içi görünsün); yürürken tam yükseklik
+  const H = isCutaway() ? Math.min(1.2, project.wallHeight) : project.wallHeight;
   const b = computeBounds();
   const cx = ((b.minX + b.maxX) / 2) * mpp, cz = ((b.minY + b.maxY) / 2) * mpp;
   const X = (px) => px * mpp - cx, Z = (py) => py * mpp - cz;
@@ -1768,10 +1879,18 @@ function build3D() {
   const grid = new THREE.GridHelper(Math.ceil(big * 3 + 10), Math.ceil(big * 3 + 10), '#b6bcc6', '#c4c9d1');
   grid.position.y = -0.155; root.add(grid); disposables.push(grid.material);
 
+  // Taban: yalnızca evin oturduğu alan (odalar + duvarlar) — çizim yoksa sınır kutusu
   const baseMat = new THREE.MeshStandardMaterial({ color: '#8f9297', roughness: 0.9 });
-  const base = new THREE.Mesh(new THREE.BoxGeometry(sx + 0.6, 0.15, sz + 0.6), baseMat);
-  base.position.y = -0.075; base.receiveShadow = true; base.castShadow = true;
-  root.add(base); disposables.push(baseMat);
+  const baseGeos = [];
+  for (const r of project.rooms) {
+    const sh = new THREE.Shape(r.pts.map(([x, y]) => new THREE.Vector2(X(x), -Z(y))));
+    baseGeos.push(new THREE.ExtrudeGeometry(sh, { depth: 0.15, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -0.15, 0));
+  }
+  for (const bw of project.autoWalls) baseGeos.push(new THREE.BoxGeometry(bw.w * mpp, 0.15, bw.h * mpp).translate(X(bw.x + bw.w / 2), -0.075, Z(bw.y + bw.h / 2)));
+  if (!baseGeos.length) baseGeos.push(new THREE.BoxGeometry(sx + 0.6, 0.15, sz + 0.6).translate(0, -0.075, 0));
+  const base = new THREE.Mesh(mergeGeometries(baseGeos.map((g2) => g2.index ? g2.toNonIndexed() : g2), false), baseMat);
+  base.receiveShadow = true; base.castShadow = true;
+  root.add(base); disposables.push(baseMat); baseGeos.forEach((g2) => g2.dispose());
 
   // --- Kroki görselini zemine yansıtma (isteğe bağlı) ---
   if ($('#showPlan').checked && planImg) {
@@ -1791,7 +1910,7 @@ function build3D() {
     geo.rotateX(-Math.PI / 2);                     // (x, -z) düzlemini yere yatır → (x, 0, z)
     const t = typeOf(r);
     const mat = new THREE.MeshStandardMaterial({
-      map: floorTexture(t.floor), roughness: t.floor.startsWith('marble') ? 0.3 : 0.65,
+      map: floorTexture(r.floor || t.floor), roughness: (r.floor || t.floor).startsWith('marble') ? 0.3 : 0.65,
       metalness: 0, side: THREE.DoubleSide, emissive: '#000000',
     });
     const mesh = new THREE.Mesh(geo, mat);
@@ -1891,6 +2010,90 @@ function build3D() {
     three.colliders.push({ type: 'seg', x1, z1, x2, z2, r: Math.max(t, 0.06) / 2 });
   }
 
+  // --- Kapı / pencere açıklıkları (otomatik dönüştürmeden): lento, parapet, cam, kasa ---
+  const frameGeos = [], doorGeos = [];
+  for (const o of project.openings || []) {
+    const horiz = o.x1 - o.x0 >= o.y1 - o.y0;
+    const L = ((horiz ? o.x1 - o.x0 : o.y1 - o.y0)) * mpp;
+    const t = clamp(((horiz ? o.y1 - o.y0 : o.x1 - o.x0)) * mpp, 0.12, 0.3);
+    if (L < 0.3) continue;
+    const cxm = X((o.x0 + o.x1) / 2), czm = Z((o.y0 + o.y1) / 2), rotY = horiz ? 0 : Math.PI / 2;
+    const box = (list, bw, bh, bd, y) => list.push(new THREE.BoxGeometry(bw, bh, bd).rotateY(rotY).translate(cxm, y, czm));
+    const top = Math.min(o.kind === 'window' ? 2.2 : o.kind === 'balcony_door' ? 2.25 : 2.1, H);
+    if (H - top > 0.01) box(wallGeos, L, H - top, t, (H + top) / 2);                // lento
+    if (o.kind === 'window') {
+      box(wallGeos, L, 0.9, t, 0.45);                                               // parapet
+      box(capGeos, L + 0.06, 0.03, t + 0.06, 0.915);                                // mermer denizlik
+      const gh = top - 0.95;
+      if (gh > 0.05) {
+        box(railGlass, L - 0.08, gh, 0.012, 0.95 + gh / 2);                         // cam
+        box(frameGeos, L, 0.05, 0.07, 0.95);                                        // kasa alt
+        if (top >= 2.2) box(frameGeos, L, 0.05, 0.07, 2.17);                        // kasa üst
+        const nM = Math.max(1, Math.round(L / 0.9));
+        for (let i = 0; i <= nM; i++) {
+          const off = -L / 2 + 0.025 + ((L - 0.05) * i) / nM;
+          frameGeos.push(new THREE.BoxGeometry(0.05, gh, 0.07).translate(off, 0.95 + gh / 2, 0).rotateY(rotY).translate(cxm, 0, czm));
+        }
+      }
+      three.colliders.push(horiz
+        ? { type: 'box', minX: cxm - L / 2, maxX: cxm + L / 2, minZ: czm - t / 2, maxZ: czm + t / 2 }
+        : { type: 'box', minX: cxm - t / 2, maxX: cxm + t / 2, minZ: czm - L / 2, maxZ: czm + L / 2 });
+    } else if (o.kind === 'balcony_door') {
+      box(railGlass, L - 0.08, top - 0.06, 0.012, top / 2);                         // sürme cam kapı
+      for (const yy of [0.025, top - 0.025]) box(frameGeos, L, 0.05, 0.07, yy);
+      for (const off of [-L / 2 + 0.025, 0, L / 2 - 0.025])
+        frameGeos.push(new THREE.BoxGeometry(0.05, top, 0.07).translate(off, top / 2, 0).rotateY(rotY).translate(cxm, 0, czm));
+    } else {                                                                         // iç kapı / giriş: kasa
+      for (const off of [-L / 2 + 0.03, L / 2 - 0.03])
+        doorGeos.push(new THREE.BoxGeometry(0.06, top, t + 0.03).translate(off, top / 2, 0).rotateY(rotY).translate(cxm, 0, czm));
+      if (top >= 2.1) box(doorGeos, L, 0.06, t + 0.03, top - 0.03);
+    }
+  }
+  if (frameGeos.length) {
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#2f3134', roughness: 0.4, metalness: 0.5 });
+    const fmesh = new THREE.Mesh(mergeGeometries(frameGeos, false), frameMat);
+    fmesh.castShadow = true; fmesh.receiveShadow = true;
+    root.add(fmesh); disposables.push(frameMat); frameGeos.forEach((g2) => g2.dispose());
+  }
+  if (doorGeos.length) {                                                         // iç kapı kasaları: beyaz lake
+    const dMat = new THREE.MeshStandardMaterial({ color: '#f4f2ee', roughness: 0.45 });
+    const dmesh = new THREE.Mesh(mergeGeometries(doorGeos, false), dMat);
+    dmesh.castShadow = true; dmesh.receiveShadow = true;
+    root.add(dmesh); disposables.push(dMat); doorGeos.forEach((g2) => g2.dispose());
+  }
+
+  // --- Balkon kenarları: duvar çizilmemiş/algılanmamış dış kenarlara korkuluk ---
+  const wallNear = (x, y, r) => project.autoWalls.some((b) => x > b.x - r && x < b.x + b.w + r && y > b.y - r && y < b.y + b.h + r)
+    || project.walls.some((wl) => distToSegment(x, y, wl.x1, wl.y1, wl.x2, wl.y2) < wl.t / mpp / 2 + r);
+  for (const r of project.rooms.filter((q) => q.type === 'balkon')) {
+    const P = r.pts;
+    for (let i = 0; i < P.length; i++) {
+      const [ax, ay] = P[i], [bx2, by2] = P[(i + 1) % P.length];
+      const Lpx = Math.hypot(bx2 - ax, by2 - ay); if (Lpx * mpp < 0.2) continue;
+      const ux = (bx2 - ax) / Lpx, uy = (by2 - ay) / Lpx;
+      let nx = -uy, ny = ux;                                                       // dışa bakan normal
+      const mx = (ax + bx2) / 2, my = (ay + by2) / 2, o = 0.25 / mpp;
+      if (pointInPolygon([mx + nx * o, my + ny * o], P)) { nx = -nx; ny = -ny; }
+      const n = Math.max(1, Math.round((Lpx * mpp) / 0.05));
+      let run = null;
+      const flushRun = () => {
+        if (!run) return;
+        const t0 = run[0] / n, t1 = run[1] / n, inset = 0.05 / mpp;
+        const p0 = [ax + (bx2 - ax) * t0 + nx * -inset, ay + (by2 - ay) * t0 + ny * -inset];
+        const p1 = [ax + (bx2 - ax) * t1 + nx * -inset, ay + (by2 - ay) * t1 + ny * -inset];
+        addRailing(X(p0[0]), Z(p0[1]), X(p1[0]), Z(p1[1]), 0.1);
+        run = null;
+      };
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n, px = ax + (bx2 - ax) * t, py = ay + (by2 - ay) * t;
+        const out = [px + nx * o, py + ny * o];
+        const rail = !roomAtPx(...out) && !wallNear(px, py, 0.12 / mpp);
+        if (rail) { if (run) run[1] = k + 1; else run = [k, k + 1]; } else flushRun();
+      }
+      flushRun();
+    }
+  }
+
   if (wallGeos.length) {
     const wallMat = new THREE.MeshStandardMaterial({ color: '#f3efe8', roughness: 0.92 });
     const capMat = new THREE.MeshStandardMaterial({ color: '#85888d', roughness: 0.8 });
@@ -1915,10 +2118,19 @@ function build3D() {
 
   // --- Eşyalar ---
   for (const f of project.furniture) {
-    const grp = buildFurniture(f.type, f.w, f.d);
+    const grp = buildFurniture(f.type, f.w, f.d, f.color, f.bare);
     const a = (f.rot * Math.PI) / 180;
     grp.position.set(X(f.x), 0.012, Z(f.y));
     grp.rotation.y = -a;                          // 2D'de saat yönü = 3D'de -Y ekseni etrafında
+    if (isCutaway()) {                            // kesitte kesim yüksekliğinin üstündeki parçaları (üst dolap, davlumbaz…) gizle
+      grp.traverse((o) => {
+        if (!o.isMesh) return;
+        o.geometry.computeBoundingBox();
+        let y = o.position.y + o.geometry.boundingBox.min.y * o.scale.y;
+        for (let q = o.parent; q && q !== grp; q = q.parent) y += q.position.y;
+        if (y > H + 0.05) o.visible = false;
+      });
+    }
     root.add(grp);
     if (f.type !== 'hali') {
       three.colliders.push({ type: 'obox', cx: X(f.x), cz: Z(f.y), hw: f.w / 2, hd: f.d / 2, c: Math.cos(a), s: Math.sin(a) });
@@ -2135,6 +2347,8 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 $('#btnOverlay').addEventListener('click', () => {
   ui.overlay = !$('#overlay3d').classList.toggle('collapsed'); saveUI();
 });
+$('#cutaway').checked = ui.cutaway !== false;
+$('#cutaway').addEventListener('change', (e) => { ui.cutaway = e.target.checked; saveUI(); if (three) build3D(); });
 $('#btnShowHelp').addEventListener('click', () => { $('#help3d').hidden = !$('#help3d').hidden; });
 ui.panels ||= {};
 $$('.sidebar .panel').forEach((sec, i) => {
@@ -2167,6 +2381,7 @@ window.addEventListener('keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
     if (e.code === 'KeyY' && !e.repeat) toggleWalk();
     if (e.code === 'KeyT' && !three.walking) topView();
+    if (e.code === 'KeyC' && !three.walking) { const c = $('#cutaway'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); }
     return;
   }
 
@@ -2229,9 +2444,11 @@ $('#fileImage').addEventListener('change', async (e) => {
   const p = emptyProject();
   p.image = url; p.imgW = w; p.imgH = h;
   p.mpp = 10 / w;                                        // ölçek ayarlanana kadar: genişlik ≈ 10 m varsayımı
-  loadProject(p);
-  setTool('scale');
-  toast('Kroki yüklendi ✓ Önce ölçek: uzunluğunu bildiğin bir duvarın iki ucuna tıkla.', 6000);
+  loadProject(p, async () => {
+    if (getKey() || (await askKey())) { autoConvert(); return; }
+    setTool('scale');
+    toast('Elle mod: önce ölçek — uzunluğunu bildiğin bir duvarın iki ucuna tıkla.', 6000);
+  });
 });
 
 function saveProjectFile() {
@@ -2310,6 +2527,298 @@ function loadSample() {
 }
 
 // =====================================================================
+// 11b. Otomatik dönüştürme: kroki görseli → Claude analizi → 3D
+// =====================================================================
+// Akış: görsel yüklenir → Claude odaları (ad, tip, m², sınır), eşyaları (tip, kutu, yön, renk) ve
+// kapı/pencereleri döndürür → ölçek m² etiketlerinden hesaplanır → duvarlar görüntüden algılanır
+// (eşya kutuları ve oda içleri hariç) → oda sınırları gerçek duvar yüzlerine oturtulur → 3D.
+// API anahtarı yalnızca bu tarayıcıda (localStorage) saklanır; istek doğrudan api.anthropic.com'a gider.
+const KEY_LS = 'kroki3d-anthropic-key';
+const getKey = () => { try { return localStorage.getItem(KEY_LS) || ''; } catch { return ''; } };
+const setKey = (k) => { try { k ? localStorage.setItem(KEY_LS, k) : localStorage.removeItem(KEY_LS); } catch { /* yoksay */ } };
+
+const AI_FLOORS = ['wood', 'woodLight', 'woodGrey', 'tile', 'marbleLight', 'marbleDark'];
+const AI_OPENINGS = ['door', 'entrance', 'window', 'balcony_door'];
+const AI_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['plan_width_m', 'rooms', 'furniture', 'openings'],
+  properties: {
+    plan_width_m: { type: 'number', description: 'Best estimate of the real-world width covered by the full image, in meters.' },
+    rooms: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false,
+        required: ['name', 'type', 'area_m2', 'floor', 'polygon'],
+        properties: {
+          name: { type: 'string' },
+          type: { type: 'string', enum: Object.keys(ROOM_TYPES) },
+          area_m2: { type: 'number', description: 'Area printed on the plan for this room, 0 if none is printed.' },
+          floor: { type: 'string', enum: AI_FLOORS },
+          polygon: {
+            type: 'array', description: 'Vertices [x, y] in normalized 0-1000 coordinates, following the inner faces of the walls.',
+            items: { type: 'array', items: { type: 'integer' } },
+          },
+        },
+      },
+    },
+    furniture: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false,
+        required: ['type', 'box', 'facing', 'color'],
+        properties: {
+          type: { type: 'string', enum: Object.keys(FURNITURE) },
+          box: { type: 'array', description: '[x0, y0, x1, y1] normalized 0-1000, tight around the drawn object.', items: { type: 'integer' } },
+          facing: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
+          color: { type: 'string', description: 'Dominant color of the main material as #rrggbb.' },
+        },
+      },
+    },
+    openings: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false,
+        required: ['kind', 'box'],
+        properties: {
+          kind: { type: 'string', enum: AI_OPENINGS },
+          box: { type: 'array', description: '[x0, y0, x1, y1] normalized 0-1000 covering the gap in the wall.', items: { type: 'integer' } },
+        },
+      },
+    },
+  },
+};
+
+function aiPrompt(w, h) {
+  const cat = Object.entries(FURNITURE).map(([k, f]) => `- ${k}: ${f.label} (tipik ${f.w}×${f.d} m)`).join('\n');
+  return `This is an architectural floor plan image (${w}×${h} px), possibly a photorealistic top-down render with furniture.
+Describe it precisely so it can be rebuilt as a 3D model.
+
+COORDINATES: normalized integers 0–1000 on each axis: x = 0 left edge → 1000 right edge, y = 0 top edge → 1000 bottom edge.
+Each axis is normalized by its own image dimension. Be as precise as you can; positions are used directly.
+
+ROOMS: every enclosed or logically separate space, including balconies/terraces, halls/corridors (koridor) and open-plan parts.
+- polygon: clockwise vertices tracing the INNER faces of the surrounding walls. Use axis-aligned rectangles or L-shapes when walls are orthogonal.
+  Where two spaces flow into each other without a wall (e.g. hall into living room), split them along the most logical straight line so they share that edge.
+- name: the label written on the plan (keep original language), area_m2: the number printed for that room (0 if none).
+- type: salon (living), yatak (bedroom), mutfak (kitchen), banyo (bathroom/WC/shower), balkon (balcony/terrace), koridor (hall/entrance/corridor), diger.
+- floor: the floor finish you see: wood (medium/dark planks), woodLight (light planks), woodGrey (grey/beige washed planks), tile, marbleLight, marbleDark.
+
+FURNITURE: every movable or built-in item you can see, using only these types:
+${cat}
+- box: tight bounding box of the item as drawn (for a dining table, box only the table; list each chair separately as sandalye).
+- facing: the direction the FRONT of the item points in the image: the side you sit on (sofa, armchair, chair), the foot end of a bed (opposite the headboard),
+  the doors of a wardrobe/cabinet, the screen of a TV unit, the side you stand at for a counter, sink, toilet, washing machine or fridge.
+- color: dominant color of the main material (fabric of a sofa, duvet of a bed, wood of a table...).
+- An L-shaped sofa is kose; a straight 2–3 seat sofa is kanepe; a single armchair is koltuk. Kitchen runs of base cabinets are tezgah (one entry per straight run).
+
+OPENINGS: gaps in the walls: door (interior door, usually with a swing arc), entrance (main entrance door), window (gap in an exterior wall, often with thin parallel lines),
+balcony_door (opening between an interior room and a balcony). box covers the gap.
+
+Return only the JSON.`;
+}
+
+async function imageForAI(img) {           // en fazla 1568 px, JPEG (token ve süre tasarrufu)
+  const max = 1568, s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(img.naturalWidth * s); cv.height = Math.round(img.naturalHeight * s);
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/jpeg', 0.9).split(',')[1];
+}
+
+let AnthropicSDK = null;
+async function analyzeWithClaude(img, onProgress) {
+  const key = getKey();
+  if (!key) throw new Error('API anahtarı yok.');
+  AnthropicSDK ||= (await import('@anthropic-ai/sdk')).default;
+  const client = new AnthropicSDK({ apiKey: key, dangerouslyAllowBrowser: true });
+  const data = await imageForAI(img);
+  onProgress?.('Claude krokiyi inceliyor (odalar, eşyalar, kapı/pencereler)…');
+  const body = {
+    model: 'claude-opus-5-5',
+    max_tokens: 64000,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: AI_SCHEMA } },
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } },
+        { type: 'text', text: aiPrompt(img.naturalWidth, img.naturalHeight) },
+      ],
+    }],
+  };
+  const run = async (withFallback) => {
+    const stream = withFallback
+      ? client.beta.messages.stream({ ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+      : client.messages.stream(body);
+    let chars = 0;
+    stream.on('text', (t) => { chars += t.length; onProgress?.(`Claude yanıt yazıyor… (${Math.round(chars / 1000)} bin karakter)`); });
+    return stream.finalMessage();
+  };
+  let msg;
+  try { msg = await run(true); }
+  catch (err) {                                   // yedek model parametresi reddedilirse onsuz bir kez dene
+    if (err?.status !== 400) throw err;
+    console.warn('Fallback parametresiz yeniden deneniyor:', err?.message);
+    msg = await run(false);
+  }
+  if (msg.stop_reason === 'refusal') throw new Error('Claude bu isteği yanıtlamadı (güvenlik reddi).');
+  if (msg.stop_reason === 'max_tokens') throw new Error('Yanıt çok uzun olduğu için yarıda kesildi.');
+  const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  try { return JSON.parse(text); } catch { throw new Error('Claude yanıtı okunamadı (geçersiz JSON).'); }
+}
+
+function aiErrorText(err) {
+  const st = err?.status;
+  if (st === 401) return 'API anahtarı geçersiz. 🔑 düğmesinden yeniden gir.';
+  if (st === 403) return 'Bu API anahtarının bu modele erişimi yok.';
+  if (st === 429) return 'Hız sınırına takıldı, biraz sonra tekrar dene.';
+  if (st === 529 || st >= 500) return 'Claude şu an yoğun, biraz sonra tekrar dene.';
+  if (err?.name === 'APIConnectionError' || /fetch|network/i.test(err?.message || '')) return 'Bağlantı hatası: internetini kontrol et.';
+  return err?.message || String(err);
+}
+
+// ---------- Claude çıktısını projeye uygula ----------
+const TYPE_TINT = {                  // eşyanın rengi hangi ana malzemeye uygulanır
+  yatak: ['duvet'], tekyatak: ['duvet'],
+  kanepe: ['fabric', 'fabric2'], koltuk: ['fabric', 'fabric2'], kose: ['fabric', 'fabric2'], puf: ['fabric'],
+  sandalye: ['fabricGrey'], masa: ['oak'], sehpa: ['oak'], ysehpa: ['oak'], tv: ['walnut'], komodin: ['oak'],
+  gardirop: ['oak', 'lacquer'], calisma: ['oak'], kitaplik: ['oak'], vestiyer: ['oak'], hali: ['rug'], tezgah: ['lacquer'],
+};
+
+function applyAnalysis(res) {
+  const W = project.imgW, Hh = project.imgH;
+  const P = ([x, y]) => [clamp(x, 0, 1000) / 1000 * W, clamp(y, 0, 1000) / 1000 * Hh];
+  const B = (b) => {
+    const [a, c] = [P([b[0], b[1]]), P([b[2], b[3]])];
+    return { x0: Math.min(a[0], c[0]), y0: Math.min(a[1], c[1]), x1: Math.max(a[0], c[0]), y1: Math.max(a[1], c[1]) };
+  };
+  // 1) Odalar
+  const rooms = (res.rooms || []).filter((r) => r.polygon?.length >= 3).map((r) => ({
+    id: uid(), name: (r.name || '').trim() || ROOM_TYPES[r.type]?.label || 'Oda',
+    type: ROOM_TYPES[r.type] ? r.type : 'diger',
+    floor: AI_FLOORS.includes(r.floor) ? r.floor : null,
+    labelArea: +r.area_m2 > 0 ? +r.area_m2 : 0,
+    pts: r.polygon.filter((p) => p.length >= 2).map(P),
+  })).filter((r) => r.pts.length >= 3 && Math.abs(polygonArea(r.pts)) > 25);
+  // 2) Ölçek: m² etiketlerinden (oranların medyanı) → yoksa tahmini plan genişliği
+  const scaleFromAreas = () => {
+    const ratios = rooms.filter((r) => r.labelArea > 0).map((r) => Math.sqrt(r.labelArea / Math.abs(polygonArea(r.pts)))).sort((a, b) => a - b);
+    return ratios.length ? ratios[Math.floor(ratios.length / 2)] : 0;
+  };
+  let mpp = scaleFromAreas();
+  if (!(mpp > 0) && res.plan_width_m > 1) mpp = res.plan_width_m / W;
+  if (!(mpp > 0)) mpp = 12 / W;
+  project.mpp = mpp; project.scaleSet = true;
+  project.rooms = rooms;
+  // 3) Duvarlar: eşya kutularını ve oda içlerini yok sayarak algıla, sonra oda kenarlarını duvar yüzüne oturt
+  const boxes = (res.furniture || []).filter((f) => f.box?.length === 4).map((f) => B(f.box));
+  project.detect = { ...project.detect, mode: 'dark', threshold: 90, minCells: 30, ignoreRooms: true, roomMargin: 0.35 };
+  project.excludeBoxes = boxes;
+  detectWalls({ quiet: true });
+  snapRoomsToWalls();
+  const m2 = scaleFromAreas(); if (m2 > 0) project.mpp = m2;
+  project.rooms.forEach((r) => { delete r.labelArea; });
+  // 4) Eşyalar: kutu + yön → merkez, genişlik/derinlik, açı; ev içinde kalacak şekilde düzelt
+  const ROT = { down: 0, left: 90, up: 180, right: 270 };
+  project.furniture = [];
+  for (const f of res.furniture || []) {
+    if (!FURNITURE[f.type] || f.box?.length !== 4) continue;
+    const b = B(f.box), bw = (b.x1 - b.x0) * project.mpp, bh = (b.y1 - b.y0) * project.mpp;
+    const side = f.facing === 'left' || f.facing === 'right';
+    const it = {
+      id: uid(), type: f.type, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, rot: ROT[f.facing] ?? 0,
+      w: clamp(+(side ? bh : bw).toFixed(2), 0.2, 6), d: clamp(+(side ? bw : bh).toFixed(2), 0.15, 6),
+      color: /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color.toLowerCase() : null,
+      bare: f.type === 'masa' || f.type === 'calisma' || undefined,   // sandalyeleri Claude ayrıca listeler
+    };
+    fitNear(it, 0.4);
+    project.furniture.push(it);
+  }
+  // 5) Kapı / pencere açıklıkları
+  project.openings = (res.openings || []).filter((o) => AI_OPENINGS.includes(o.kind) && o.box?.length === 4)
+    .map((o) => ({ id: uid(), kind: o.kind, ...B(o.box) }));
+  delete project.excludeBoxes;
+  project.detect.roomMargin = 0.12;
+}
+
+// Oda kenarlarını en yakın duvar bandının iç yüzüne kaydır (yalnızca yatay/dikey kenarlar)
+function snapRoomsToWalls() {
+  const M = lastWallMask; if (!M) return;
+  const { mask, gw, gh, cellPx } = M;
+  const win = Math.max(2, Math.round(0.45 / project.mpp / cellPx));
+  const cellAt = (gx, gy) => (gx >= 0 && gy >= 0 && gx < gw && gy < gh ? mask[gy * gw + gx] : 0);
+  const rowFrac = (gy, gx0, gx1) => { let n = 0, t = 0; for (let x = gx0; x <= gx1; x++) { t++; n += cellAt(x, gy); } return t ? n / t : 0; };
+  const colFrac = (gx, gy0, gy1) => { let n = 0, t = 0; for (let y = gy0; y <= gy1; y++) { t++; n += cellAt(gx, y); } return t ? n / t : 0; };
+  for (const r of project.rooms) {
+    const pts = r.pts, n = pts.length, [cx, cy] = polygonCentroid(pts);
+    const target = pts.map((p) => [...p]);
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      const horiz = Math.abs(a[1] - b[1]) < 2 && Math.abs(a[0] - b[0]) > 4;
+      const vert = Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) > 4;
+      if (!horiz && !vert) continue;
+      const along0 = Math.min(horiz ? a[0] : a[1], horiz ? b[0] : b[1]), along1 = Math.max(horiz ? a[0] : a[1], horiz ? b[0] : b[1]);
+      const L = along1 - along0, s0 = Math.floor((along0 + L * 0.2) / cellPx), s1 = Math.floor((along1 - L * 0.2) / cellPx);
+      const pos = (horiz ? a[1] : a[0]) / cellPx, g0 = Math.round(pos);
+      const inward = Math.sign((horiz ? cy : cx) / cellPx - pos) || 1;
+      const frac = (g) => (horiz ? rowFrac(g, s0, s1) : colFrac(g, s0, s1));
+      let best = null;
+      for (let d = 0; d <= win && best === null; d++) for (const g of [g0 - d, g0 + d]) if (frac(g) >= 0.55) { best = g; break; }
+      if (best === null) continue;
+      let g = best; while (frac(g + inward) >= 0.55 && Math.abs(g - g0) <= win * 2) g += inward;  // duvarın içinden oda tarafına yürü
+      const face = (inward > 0 ? g + 1 : g) * cellPx;
+      if (horiz) { target[i][1] = face; target[(i + 1) % n][1] = face; } else { target[i][0] = face; target[(i + 1) % n][0] = face; }
+    }
+    r.pts = target;
+  }
+}
+
+// ---------- İlerleme penceresi + akış ----------
+function progress(text) {
+  let el = $('#aiProgress');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'aiProgress'; el.className = 'ai-progress';
+    el.innerHTML = '<div class="spinner"></div><div class="ai-text"></div>';
+    document.body.appendChild(el);
+  }
+  el.hidden = !text; if (text) el.querySelector('.ai-text').textContent = text;
+}
+
+async function askKey() {
+  const res = await modal('Otomatik 3D için Claude API anahtarı', `
+    <p class="hint">Kroki yüklediğinde odaları, eşyaları, kapı ve pencereleri <b>Claude</b> otomatik tanır ve 3D'ye çevirir.
+    Bunun için bir Anthropic API anahtarı gerekir (<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>).
+    Her dönüştürme senin hesabından ücretlendirilir.</p>
+    <div class="field"><label>API anahtarı</label><input name="key" type="password" autocomplete="off" placeholder="sk-ant-..." value="${esc(getKey())}"></div>
+    <p class="hint">Anahtar yalnızca bu tarayıcıda saklanır ve sadece api.anthropic.com'a gönderilir. Boş bırakıp kaydedersen silinir.</p>`);
+  if (!res) return null;
+  setKey((res.key || '').trim());
+  return getKey();
+}
+
+async function autoConvert() {
+  if (!planImg) return toast('Önce bir kroki görseli yükle.');
+  if (!getKey() && !(await askKey())) { toast('Otomatik dönüştürme için API anahtarı gerekli. Elle de çizebilirsin.', 4500); return; }
+  snapshot();
+  try {
+    progress('Kroki hazırlanıyor…');
+    const res = await analyzeWithClaude(planImg, progress);
+    progress('Duvarlar algılanıyor, ölçek hesaplanıyor…');
+    await new Promise((r) => setTimeout(r, 30));
+    applyAnalysis(res);
+    selected = null; needFit3D = true; syncInputs(); changed();
+    progress(null);
+    setView('3d');
+    toast(`✓ ${project.rooms.length} oda, ${project.furniture.length} eşya, ${project.openings.length} kapı/pencere · ölçek 1 m = ${fmt(1 / project.mpp, 0)} px`, 6000);
+  } catch (err) {
+    console.error(err); progress(null); history.pop();
+    toast('Otomatik dönüştürme başarısız: ' + aiErrorText(err), 7000);
+  }
+}
+$('#btnAuto').addEventListener('click', () => autoConvert());
+$('#btnKey').addEventListener('click', () => askKey().then((k) => k !== null && toast(k ? 'API anahtarı kaydedildi ✓' : 'API anahtarı silindi.')));
+
+// =====================================================================
 // 12. Başlangıç
 // =====================================================================
 (function start() {
@@ -2320,4 +2829,5 @@ function loadSample() {
   else loadSample();
   setTool('select');
 })();
+
 
