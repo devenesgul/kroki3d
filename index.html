@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kroki3D — 2D Krokiden 3D Ev Modeli</title>
+  <meta name="description" content="2D kat krokisini yükle, duvarları algıla, odaları çiz; 3D modeli fare ve klavyeyle incele, oda m² bilgilerini gör.">
+  <link rel="stylesheet" href="style.css">
+  <!-- Three.js CDN'den gelir: derleme / npm gerekmez -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">⌂</span> Kroki3D <small>2D → 3D</small></div>
+    <div class="actions">
+      <label class="btn primary">📁 Kroki Yükle<input type="file" id="fileImage" accept="image/*" hidden></label>
+      <button class="btn" id="btnSample">Örnek Kroki</button>
+      <button class="btn" id="btnNew">Yeni</button>
+      <button class="btn" id="btnSave" title="Ctrl+S">💾 Projeyi Kaydet</button>
+      <label class="btn">📂 Proje Aç<input type="file" id="fileProject" accept=".json,application/json" hidden></label>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- ============ SOL PANEL ============ -->
+    <aside class="sidebar">
+      <section class="panel">
+        <h3>1 · Ölçek</h3>
+        <p class="hint" id="scaleInfo"></p>
+        <button class="btn block" data-tool="scale">📏 Ölçek Çiz (bilinen bir uzunluk)</button>
+      </section>
+
+      <section class="panel">
+        <h3>2 · Duvarlar</h3>
+        <p class="hint">Krokinde eşya çizimleri varsa: önce <b>odaları çiz</b>, sonra algıla. Oda içindeki çizgiler duvar sayılmaz.</p>
+        <div class="row">
+          <label for="detMode">Algılama yöntemi</label>
+          <select id="detMode">
+            <option value="dark">Koyu çizgiler</option>
+            <option value="color">Seçilen renk</option>
+          </select>
+        </div>
+        <div class="row" id="rowColor" hidden>
+          <label>Duvar rengi</label>
+          <span class="swatch" id="detSwatch"></span>
+          <button class="btn sm" data-tool="pick">🎯 Görselden seç</button>
+        </div>
+        <div class="row">
+          <label for="detThr" id="lblThr">Koyuluk eşiği</label>
+          <input type="range" id="detThr" min="10" max="250" value="100">
+          <span class="val" id="detThrVal"></span>
+        </div>
+        <div class="row">
+          <label for="detMin">Gürültü filtresi</label>
+          <input type="range" id="detMin" min="0" max="400" value="40">
+          <span class="val" id="detMinVal"></span>
+        </div>
+        <label class="row-chk"><input type="checkbox" id="detIgnoreRooms" checked> Oda içindeki çizgileri yok say (eşyalar duvar sanılmasın)</label>
+        <button class="btn block primary" id="btnDetect">🧱 Otomatik Duvar Algıla</button>
+        <button class="btn block" data-tool="erase">🧽 Duvar Silgisi (yanlış algılananı sil)</button>
+        <button class="btn block" id="btnClearAuto">Algılanan duvarları temizle</button>
+        <button class="btn block" data-tool="wall">✏️ Elle Duvar Çiz</button>
+        <div class="row">
+          <label for="wallT">Duvar kalınlığı (m)</label>
+          <input type="number" id="wallT" step="0.05" min="0.05" max="1" value="0.15">
+        </div>
+        <div class="row">
+          <label for="wallH">Duvar yüksekliği (m)</label>
+          <input type="number" id="wallH" step="0.1" min="0.3" max="6" value="2.8">
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>3 · Odalar</h3>
+        <div class="btn-group">
+          <button class="btn" data-tool="room">⬠ Çokgen Oda</button>
+          <button class="btn" data-tool="rect">▭ Dikdörtgen Oda</button>
+        </div>
+        <ul id="roomList" class="room-list"></ul>
+        <div class="total"><span>Toplam net alan</span><b id="totalArea">0,00 m²</b></div>
+      </section>
+
+      <section class="panel">
+        <h3>4 · Eşyalar</h3>
+        <p class="hint">Listeden bir eşya seç, planda koymak istediğin yere tıkla. Sürükleyerek taşı, <kbd>R</kbd> ile döndür. Sarı kalın kenar eşyanın <b>ön yüzüdür</b>.</p>
+        <div id="furnEdit" class="furn-edit" hidden>
+          <div class="furn-edit-title" id="furnEditTitle"></div>
+          <div class="row"><label for="fW">Genişlik (m)</label><input type="number" id="fW" step="0.05" min="0.1" max="10"></div>
+          <div class="row"><label for="fD">Derinlik (m)</label><input type="number" id="fD" step="0.05" min="0.1" max="10"></div>
+          <div class="row"><label for="fR">Açı (°)</label><input type="number" id="fR" step="15"></div>
+          <div class="btn-group three">
+            <button class="btn sm" id="fRotL" title="Shift+R">⟲ 90°</button>
+            <button class="btn sm" id="fRotR" title="R">⟳ 90°</button>
+            <button class="btn sm" id="fDup">⧉ Kopyala</button>
+          </div>
+          <button class="btn sm block" id="fDel">✕ Eşyayı sil</button>
+        </div>
+        <div id="furnPalette"></div>
+        <div class="total"><span>Plandaki eşya</span><b id="furnCount">0</b></div>
+      </section>
+
+      <section class="panel">
+        <h3>Kısayollar (2D)</h3>
+        <ul class="keys">
+          <li><kbd>V</kbd> seç / kaydır · <kbd>O</kbd> çokgen oda · <kbd>D</kbd> dikdörtgen</li>
+          <li><kbd>W</kbd> duvar · <kbd>S</kbd> ölçek · <kbd>F</kbd> ekrana sığdır</li>
+          <li><kbd>Enter</kbd> odayı bitir · <kbd>Backspace</kbd> son noktayı sil</li>
+          <li><kbd>Esc</kbd> iptal · <kbd>Delete</kbd> seçiliyi sil · <kbd>Ctrl+Z</kbd> geri al</li>
+          <li><kbd>Boşluk</kbd>+sürükle / sağ tık sürükle: kaydır · Tekerlek: yakınlaş</li>
+          <li><kbd>Shift</kbd> basılıyken 90° kilidi tersine döner</li>
+          <li><kbd>X</kbd> duvar silgisi · <kbd>M</kbd> son eşyayı yerleştir</li>
+          <li>Seçili eşya: <kbd>R</kbd> 90° döndür (<kbd>Shift+R</kbd> ters) · <kbd>[</kbd> <kbd>]</kbd> 15° · oklar kaydır</li>
+        </ul>
+      </section>
+    </aside>
+
+    <!-- ============ ANA ALAN ============ -->
+    <main class="main">
+      <div class="tabs">
+        <button class="tab active" data-view="2d">2D Düzenle</button>
+        <button class="tab" data-view="3d">3D İncele</button>
+        <div class="toolbar" id="toolbar2d">
+          <button class="btn sm" data-tool="select" title="Seç / Kaydır (V)">🖐 Seç</button>
+          <button class="btn sm" data-tool="room" title="Çokgen oda (O)">⬠ Oda</button>
+          <button class="btn sm" data-tool="rect" title="Dikdörtgen oda (D)">▭ Dikdörtgen</button>
+          <button class="btn sm" data-tool="wall" title="Duvar (W)">✏️ Duvar</button>
+          <button class="btn sm" data-tool="scale" title="Ölçek (S)">📏 Ölçek</button>
+          <button class="btn sm" data-tool="erase" title="Duvar silgisi (X)">🧽 Silgi</button>
+          <span class="sep"></span>
+          <button class="btn sm" id="btnUndo" title="Geri al (Ctrl+Z)">↶ Geri al</button>
+          <button class="btn sm" id="btnFit" title="Ekrana sığdır (F)">⤢ Sığdır</button>
+          <span class="sep"></span>
+          <label class="chk"><input type="checkbox" id="ortho" checked> 90° kilit</label>
+          <label class="chk"><input type="checkbox" id="showAuto" checked> Algılanan duvarlar</label>
+          <label class="chk">Görsel <input type="range" id="imgOpacity" min="0" max="1" step="0.05" value="1"></label>
+        </div>
+      </div>
+
+      <div class="view" id="view2d">
+        <canvas id="c2d"></canvas>
+        <div class="status"><span id="statusHint"></span><span id="statusPos"></span></div>
+      </div>
+
+      <div class="view hidden" id="view3d">
+        <div id="three"></div>
+        <div class="overlay3d">
+          <button class="btn sm" id="btnWalk">🚶 Yürüme modu (Y)</button>
+          <button class="btn sm" id="btnTop">⬇ Üstten (T)</button>
+          <button class="btn sm" id="btnReset">⟲ Görünümü sıfırla</button>
+          <button class="btn sm" id="btnShot">📷 Ekran görüntüsü</button>
+          <label class="chk"><input type="checkbox" id="showLabels" checked> Etiketler</label>
+          <label class="chk"><input type="checkbox" id="showPlan"> Krokiyi zemine yansıt</label>
+          <label class="chk"><input type="checkbox" id="collide" checked> Duvar çarpışması</label>
+        </div>
+        <div class="info3d" id="info3d" hidden></div>
+        <div class="help3d" id="help3d">
+          <button class="icon-btn close" id="btnHideHelp" title="Gizle">✕</button>
+          <div><b>Fare:</b> sol sürükle döndür · sağ sürükle kaydır · tekerlek yakınlaş · odaya tıkla → bilgi</div>
+          <div><b>Klavye:</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / oklar hareket · <kbd>Q</kbd><kbd>E</kbd> döndür · <kbd>R</kbd><kbd>F</kbd> yakın/uzak · <kbd>T</kbd> üstten</div>
+          <div><b>Yürüme (<kbd>Y</kbd>):</b> fareyle bak · WASD yürü · <kbd>Shift</kbd> koş · <kbd>Esc</kbd> çık</div>
+        </div>
+        <div class="empty3d" id="empty3d" hidden>Henüz oda veya duvar yok. 2D sekmesinde duvarları algıla ya da odaları çiz.</div>
+        <div class="crosshair" id="crosshair" hidden></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Genel amaçlı pencere -->
+  <div class="modal-back" id="modal" hidden>
+    <form class="modal" id="modalForm" autocomplete="off">
+      <h3 id="modalTitle"></h3>
+      <div id="modalBody"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="modalCancel">Vazgeç</button>
+        <button type="submit" class="btn primary">Tamam</button>
+      </div>
+    </form>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
