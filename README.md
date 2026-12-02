@@ -51,7 +51,16 @@ duvar çizgileri 2,8 m yüksekliğinde kutulara, oda sınırları zemin kaplamal
 4. **Odalar:** Çokgen ya da dikdörtgen araçla odaları çiz, ad ve tip ver (tip, 3D zemin malzemesini belirler).
 5. **Eşyalar:** Sol paneldeki listeden eşyayı seç (yatak, koltuk, TV, tezgah, klozet…), planda yerine tıkla.
    Sürükleyerek taşı, `R` ile 90° döndür, ölçülerini panelden değiştir. Sarı kalın kenar eşyanın ön yüzüdür.
-6. **3D İncele** sekmesine geç.
+   Eşyalar **çizilmiş odaların içinde kalır**: dış (ve iç) duvarlara gelince durur, duvar boyunca kayar; evin
+   dışına konamaz. Masa sandalyeleri ve çalışma sandalyesi de bu hesaba dahildir.
+6. Üst bardaki **3D İncele** sekmesine geç.
+
+**Balkon korkuluğu:** Tipi *Balkon / Teras* olan odanın dışarıya bakan duvarları 3D'de otomatik olarak
+1,10 m'lik **cam korkuluk** (alçak parapet + cam panel + metal küpeşte) olur. Balkonla salon arasındaki duvar normal kalır.
+
+**Tam ekran:** Sol üstteki `☰` (veya `P`) sol paneli açar/kapatır, sol paneldeki her başlık tıklayınca katlanır,
+3D'deki kontrol çubuğu `☰` ile gizlenir. **⛶ Tam ekran** (`Shift+F`) tüm panelleri gizler; sağ üstteki küçük
+çubuktan 2D/3D arasında geçip `✕ Çık` (veya `Esc`) ile dönersin.
 
 ### Krokinde eşya çizimleri varsa (önerilen sıra)
 
@@ -76,7 +85,7 @@ duvar çizgileri 2,8 m yüksekliğinde kutulara, oda sınırları zemin kaplamal
 
 ### 2D kısayollar
 
-`V` seç · `O` çokgen oda · `D` dikdörtgen oda · `W` duvar · `S` ölçek · `X` silgi · `M` eşya · `F` sığdır ·
+`P` sol paneli aç/kapat · `Shift+F` tam ekran · `V` seç · `O` çokgen oda · `D` dikdörtgen oda · `W` duvar · `S` ölçek · `X` silgi · `M` eşya · `F` sığdır ·
 Seçili eşya: `R` döndür (`Shift+R` ters) · `[` `]` 15° · oklar kaydır (`Shift` ile hızlı) ·
 `Enter` odayı bitir · `Backspace` son noktayı sil · `Esc` iptal · `Delete` seçiliyi sil · `Ctrl+Z` geri al · `Ctrl+S` projeyi kaydet ·
 `Boşluk`+sürükle veya sağ tık sürükle: kaydır · `Shift`: 90° kilidini tersine çevir

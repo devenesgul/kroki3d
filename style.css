@@ -25,6 +25,23 @@ kbd { display: inline-block; min-width: 18px; padding: 0 5px; margin: 0 1px; bor
 .logo { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
   background: var(--accent); color: #1a1200; font-size: 18px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.viewtabs .tab { white-space: nowrap; padding: 6px 14px; }
+.viewtabs { display: flex; flex: none; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: #141821; }
+.panel-toggle { font-size: 18px; padding: 2px 7px; }
+.panel-toggle.active { color: var(--accent); }
+
+/* Sol panel kapalı / tam ekran (odak) modu */
+body.no-sidebar .layout { grid-template-columns: 0 1fr; }
+body.no-sidebar .sidebar { padding: 0; border: none; overflow: hidden; }
+body.focus .topbar, body.focus .tabs, body.focus .overlay3d,
+body.focus .help3d, body.focus .status { display: none !important; }
+body.focus .layout { grid-template-columns: 0 1fr; height: 100%; }
+body.focus .sidebar { padding: 0; border: none; overflow: hidden; }
+.focus-bar { display: none; position: fixed; top: 10px; right: 10px; z-index: 40; gap: 4px; padding: 4px;
+  background: rgba(18, 21, 27, .85); border: 1px solid var(--line); border-radius: 10px; opacity: .55; transition: opacity .2s; }
+.focus-bar:hover { opacity: 1; }
+body.focus .focus-bar { display: flex; }
+.focus-bar .tab { padding: 4px 10px; }
 
 /* ---------- Butonlar ---------- */
 .btn { appearance: none; border: 1px solid var(--line); background: var(--panel2); color: var(--text);
@@ -77,13 +94,14 @@ kbd { display: inline-block; min-width: 18px; padding: 0 5px; margin: 0 1px; bor
 
 /* ---------- Ana alan ---------- */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tabs.hidden { display: none; }
 .tabs { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line);
   background: var(--panel); flex-wrap: wrap; }
 .tab { appearance: none; border: 1px solid transparent; background: none; color: var(--muted); font: inherit;
   font-weight: 600; padding: 7px 14px; border-radius: 8px; cursor: pointer; }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--text); background: var(--panel2); border-color: var(--line); }
-.toolbar { display: flex; gap: 6px; margin-left: auto; align-items: center; flex-wrap: wrap; }
+.toolbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .toolbar.hidden { display: none; }
 .sep { width: 1px; height: 22px; background: var(--line); }
 .chk { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; cursor: pointer; }
@@ -109,6 +127,12 @@ kbd { display: inline-block; min-width: 18px; padding: 0 5px; margin: 0 1px; bor
 .label3d.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .overlay3d { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
 .overlay3d .btn { background: rgba(26, 30, 38, .92); }
+.overlay3d.collapsed > :not(#btnOverlay) { display: none; }
+.panel h3 { cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.panel h3::after { content: "▾"; font-size: 12px; transition: transform .15s; }
+.panel.collapsed h3 { margin-bottom: 0; }
+.panel.collapsed h3::after { transform: rotate(-90deg); }
+.panel.collapsed > :not(h3) { display: none !important; }
 .overlay3d .chk { background: rgba(26, 30, 38, .92); border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; color: var(--text); }
 .help3d { position: absolute; right: 10px; bottom: 10px; background: rgba(18, 21, 27, .9); border: 1px solid var(--line);
   border-radius: 10px; padding: 10px 30px 10px 12px; font-size: 12.5px; color: var(--muted); max-width: 330px;
@@ -151,6 +175,12 @@ kbd { display: inline-block; min-width: 18px; padding: 0 5px; margin: 0 1px; bor
   .sidebar { border-right: none; border-bottom: 1px solid var(--line); }
   .main { height: 82vh; }
   .help3d { display: none; }
+  body.no-sidebar .layout { grid-template-columns: 1fr; }
+  body.no-sidebar .sidebar { display: none; }
+  body.focus .layout { grid-template-columns: 1fr; height: 100%; }
+  body.focus .sidebar { display: none; }
+  body.focus .main { height: 100vh; }
+  .viewtabs { order: 3; }
 }
 
 /* ---------- Eşyalar ---------- */

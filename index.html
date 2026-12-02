@@ -18,13 +18,21 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="logo">⌂</span> Kroki3D <small>2D → 3D</small></div>
+    <div class="brand">
+      <button class="icon-btn panel-toggle" id="btnSidebar" title="Sol paneli aç / kapat (P)">☰</button>
+      <span class="logo">⌂</span> Kroki3D <small>2D → 3D</small>
+    </div>
+    <div class="viewtabs">
+      <button class="tab active" data-view="2d">2D Düzenle</button>
+      <button class="tab" data-view="3d">3D İncele</button>
+    </div>
     <div class="actions">
       <label class="btn primary">📁 Kroki Yükle<input type="file" id="fileImage" accept="image/*" hidden></label>
       <button class="btn" id="btnSample">Örnek Kroki</button>
       <button class="btn" id="btnNew">Yeni</button>
       <button class="btn" id="btnSave" title="Ctrl+S">💾 Projeyi Kaydet</button>
       <label class="btn">📂 Proje Aç<input type="file" id="fileProject" accept=".json,application/json" hidden></label>
+      <button class="btn" id="btnFocus" title="Tüm panelleri gizle, tam ekran (Shift+F)">⛶ Tam ekran</button>
     </div>
   </header>
 
@@ -123,9 +131,7 @@
 
     <!-- ============ ANA ALAN ============ -->
     <main class="main">
-      <div class="tabs">
-        <button class="tab active" data-view="2d">2D Düzenle</button>
-        <button class="tab" data-view="3d">3D İncele</button>
+      <div class="tabs" id="toolRow">
         <div class="toolbar" id="toolbar2d">
           <button class="btn sm" data-tool="select" title="Seç / Kaydır (V)">🖐 Seç</button>
           <button class="btn sm" data-tool="room" title="Çokgen oda (O)">⬠ Oda</button>
@@ -150,7 +156,8 @@
 
       <div class="view hidden" id="view3d">
         <div id="three"></div>
-        <div class="overlay3d">
+        <div class="overlay3d" id="overlay3d">
+          <button class="btn sm" id="btnOverlay" title="Kontrolleri gizle / göster">☰</button>
           <button class="btn sm" id="btnWalk">🚶 Yürüme modu (Y)</button>
           <button class="btn sm" id="btnTop">⬇ Üstten (T)</button>
           <button class="btn sm" id="btnReset">⟲ Görünümü sıfırla</button>
@@ -158,6 +165,7 @@
           <label class="chk"><input type="checkbox" id="showLabels" checked> Etiketler</label>
           <label class="chk"><input type="checkbox" id="showPlan"> Krokiyi zemine yansıt</label>
           <label class="chk"><input type="checkbox" id="collide" checked> Duvar çarpışması</label>
+          <button class="btn sm" id="btnShowHelp" title="Yardımı göster">?</button>
         </div>
         <div class="info3d" id="info3d" hidden></div>
         <div class="help3d" id="help3d">
@@ -170,6 +178,13 @@
         <div class="crosshair" id="crosshair" hidden></div>
       </div>
     </main>
+  </div>
+
+  <!-- Tam ekran modundayken görünen küçük kontrol -->
+  <div class="focus-bar" id="focusBar">
+    <button class="tab" data-view="2d">2D</button>
+    <button class="tab" data-view="3d">3D</button>
+    <button class="btn sm" id="btnFocusExit" title="Tam ekrandan çık (Esc / Shift+F)">✕ Çık</button>
   </div>
 
   <!-- Genel amaçlı pencere -->
